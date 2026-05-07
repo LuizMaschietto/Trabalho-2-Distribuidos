@@ -6,6 +6,7 @@ RABBITMQ_HOST = 'localhost'
 EXCHANGE = 'promocoes_exchange'
 
 promocoes = []
+contador_id = 1
 
 # chave privada
 with open("keys/gateway_private.pem", "rb") as f:
@@ -18,11 +19,12 @@ def assinar(msg_bytes):
         hashes.SHA256()
     ).hex()
 
+#conexão RabbitMQ
 connection = pika.BlockingConnection(pika.ConnectionParameters(host=RABBITMQ_HOST))
 channel = connection.channel()
 channel.exchange_declare(exchange=EXCHANGE, exchange_type='topic')
 
-# consumir promocao.publicada
+#consumir promoções aprovadas
 result = channel.queue_declare('', exclusive=True)
 queue = result.method.queue
 
@@ -30,11 +32,15 @@ channel.queue_bind(exchange=EXCHANGE, queue=queue, routing_key='promocao.publica
 
 def callback(ch, method, properties, body):
     env = json.loads(body)
-    promocoes.append(env["mensagem"]["data"])
-    print("\n✅ Promoção aprovada:", env["mensagem"]["data"])
+    data = env["mensagem"]["data"]
+
+    promocoes.append(data)
+
+    print(f"\nPromoção aprovada: ID {data['id']} | {data['nome']} ({data['categoria']})")
 
 channel.basic_consume(queue=queue, on_message_callback=callback, auto_ack=True)
 
+#publicar eventos
 def publicar(tipo, data):
     msg = {"event": tipo, "data": data}
     msg_bytes = json.dumps(msg).encode()
@@ -44,25 +50,55 @@ def publicar(tipo, data):
         "assinatura": assinar(msg_bytes)
     }
 
-    channel.basic_publish(exchange=EXCHANGE, routing_key=tipo, body=json.dumps(env))
+    channel.basic_publish(
+        exchange=EXCHANGE,
+        routing_key=tipo,
+        body=json.dumps(env)
+    )
 
+#menu
 def menu():
+    global contador_id
+
     while True:
-        print("\n1-Nova Promoção\n2-Listar\n3-Votar\n0-Sair")
+        print("\n1 - Nova Promoção\n2 - Listar\n3 - Votar\n0 - Sair")
         op = input(">> ")
 
         if op == "1":
             nome = input("Nome: ")
             cat = input("Categoria: ")
-            publicar("promocao.recebida", {"nome": nome, "categoria": cat})
+
+            publicar("promocao.recebida", {
+                "id": contador_id,
+                "nome": nome,
+                "categoria": cat
+            })
+
+            print(f"Enviado com ID {contador_id}")
+            contador_id += 1
 
         elif op == "2":
-            print(promocoes)
+            print("\nPromoções aprovadas:")
+            for p in promocoes:
+                print(f"ID: {p['id']} | Nome: {p['nome']} | Categoria: {p['categoria']}")
 
         elif op == "3":
-            i = int(input("ID: "))
-            voto = input("up/down: ")
-            publicar("promocao.voto", {"id": i, "voto": voto})
+            try:
+                i = int(input("ID: "))
+                voto = input("up/down: ")
 
+                publicar("promocao.voto", {
+                    "id": i,
+                    "voto": voto
+                })
+            except:
+                print("Entrada inválida")
+
+        elif op == "0":
+            break
+
+#thread de consumo
 threading.Thread(target=channel.start_consuming, daemon=True).start()
+
+#iniciar menu
 menu()

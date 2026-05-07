@@ -30,7 +30,15 @@ channel.queue_bind(exchange=EXCHANGE, queue=queue, routing_key="promocao.publica
 channel.queue_bind(exchange=EXCHANGE, queue=queue, routing_key="promocao.destaque")
 
 def callback(ch, method, properties, body):
-    env = json.loads(body)
+    try:
+        env = json.loads(body)
+    except:
+        print("Mensagem inválida")
+        return
+
+    if "mensagem" not in env:
+        return
+
     msg = env["mensagem"]
 
     key = promo_pub if msg["event"]=="promocao.publicada" else rank_pub
@@ -41,16 +49,39 @@ def callback(ch, method, properties, body):
 
     cat = msg["data"].get("categoria", "geral")
 
-    texto = f"Promoção em {cat}"
-    if msg["event"]=="promocao.destaque":
-        texto += "HOT DEAL"
 
-    channel.basic_publish(
-        exchange=EXCHANGE,
-        routing_key=f"promocao.{cat}",
-        body=texto
-    )
 
+    # evento destaque
+    if msg["event"] == "promocao.destaque":
+
+        texto_hot= f"Promoção em {cat} 🔥 HOT DEAL"
+
+        # envia para quem segue destaque
+        channel.basic_publish(
+            exchange=EXCHANGE,
+            routing_key="promocao.destaque",
+            body=json.dumps({
+                "texto": texto_hot
+            }, ensure_ascii=False)
+        )
+
+        # envia também para quem segue a categoria
+        channel.basic_publish(
+            exchange=EXCHANGE,
+            routing_key=f"promocao.{cat}",
+            body=json.dumps({
+                "texto": texto_hot
+            }, ensure_ascii=False)
+        )
+        # evento normal
+    else:
+        channel.basic_publish(
+            exchange=EXCHANGE,
+            routing_key=f"promocao.{cat}",
+            body=json.dumps({
+                "texto": f"Promoção em {cat}"
+            }, ensure_ascii=False)
+        )
     print("Notificação enviada")
 
 channel.basic_consume(queue=queue, on_message_callback=callback, auto_ack=True)
