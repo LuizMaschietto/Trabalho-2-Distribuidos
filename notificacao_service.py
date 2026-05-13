@@ -54,7 +54,7 @@ def callback(ch, method, properties, body):
     # evento destaque
     if msg["event"] == "promocao.destaque":
 
-        texto_hot= f"Promoção em {cat} 🔥 HOT DEAL"
+        texto_hot= f"Promoção em {cat} ******HOT DEAL******"
 
         # envia para quem segue destaque
         channel.basic_publish(
